@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Medical Terminology Anki (Google Sheet)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f4f6f8; }
+        h2 { color: #333; text-align: center; }
+        .loading { text-align: center; color: #666; margin-top: 50px; }
+        
+        .card { 
+            background: white; border: 1px solid #e1e4e8; padding: 20px; margin-bottom: 12px; border-radius: 12px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); transition: all 0.2s;
+        }
+        .term-group { cursor: pointer; flex-grow: 1; }
+        .term { font-size: 1.3em; font-weight: bold; color: #2c3e50; margin-bottom: 4px; }
+        .pronounce { color: #7f8c8d; font-size: 0.95em; font-family: "Times New Roman", serif; }
+        
+        /* 버튼 스타일 */
+        .btn-meaning { 
+            padding: 10px 16px; border: none; border-radius: 8px; 
+            background-color: #3498db; color: white; cursor: pointer; font-weight: bold;
+            min-width: 80px; transition: background 0.2s;
+        }
+        .btn-meaning:active { transform: scale(0.98); }
+        .meaning-text { display: none; font-weight: bold; color: #27ae60; margin-right: 15px; text-align: right;}
+        
+        /* 외운 단어 스타일 */
+        .memorized .btn-meaning { background-color: #bdc3c7; color: #7f8c8d; }
+        .memorized { background-color: #ecf0f1; opacity: 0.7; }
+        .memorized .term { text-decoration: line-through; color: #95a5a6; }
+
+        #controls { margin-bottom: 20px; text-align: right; }
+        #reset-btn { background: none; border: none; color: #e74c3c; cursor: pointer; text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+    <h2>🏥 의학용어 암기장</h2>
+    <div id="controls">
+        <button id="reset-btn" onclick="resetProgress()">기록 초기화</button>
+    </div>
+    
+    <div id="list-container">
+        <div class="loading">Google Sheet 데이터를 불러오는 중...</div>
+    </div>
+
+    <script>
+        // ==========================================
+        // ▼ 여기 따옴표 안에 아까 복사한 구글 시트 주소를 넣으세요! ▼
+        const GOOGLE_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vSKitBqNyvAhdJDM1uG1SP3QpzRLoAtZvGNOERWPEruabALHU28gHhiPAJuq9jQYD_uWE2qA9GbaqtC/pub?gid=939095686&single=true&output=csv";
+        // ==========================================
+
+        let memorizedIds = JSON.parse(localStorage.getItem('med_memorized')) || [];
+
+        // 페이지 로드 시 실행
+        window.onload = function() {
+            if(GOOGLE_SHEET_CSV_URL === "여기에_구글시트_CSV_링크를_붙여넣으세요" || GOOGLE_SHEET_CSV_URL === "") {
+                document.getElementById('list-container').innerHTML = "<p style='text-align:center; color:red;'>구글 시트 주소를 코드에 입력해주세요!</p>";
+                return;
+            }
+            loadData();
+        };
+
+        function loadData() {
+            Papa.parse(GOOGLE_SHEET_CSV_URL, {
+                download: true,
+                header: true, // 첫 줄을 변수명(term, symbol...)으로 인식
+                complete: function(results) {
+                    const data = results.data;
+                    renderCards(data);
+                },
+                error: function(err) {
+                    console.error("Error:", err);
+                    document.getElementById('list-container').innerHTML = "<p>데이터를 불러오는데 실패했습니다.</p>";
+                }
+            });
+        }
+
+        function renderCards(vocabulary) {
+            const container = document.getElementById('list-container');
+            container.innerHTML = ''; // 로딩 문구 제거
+
+            vocabulary.forEach((item, index) => {
+                // 빈 줄이 있을 경우 건너뛰기
+                if (!item.term) return;
+
+                // ID는 시트의 순서(index)를 사용
+                const id = index; 
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.id = `card-${id}`;
+
+                if (memorizedIds.includes(id)) {
+                    card.classList.add('memorized');
+                }
+
+                card.innerHTML = `
+                    <div class="term-group" onclick="speakTerm('${item.term}')">
+                        <div class="term">🔊 ${item.term}</div>
+                        <div class="pronounce">${item.symbol || ''}</div>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:flex-end;">
+                        <span class="meaning-text" id="mean-${id}">${item.meaning}</span>
+                        <button class="btn-meaning" onclick="toggleMeaning(${id}, this)">뜻</button>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function speakTerm(text) {
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-US';
+            utterance.rate = 0.8; 
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function toggleMeaning(id, btn) {
+            const meanSpan = document.getElementById(`mean-${id}`);
+            const card = document.getElementById(`card-${id}`);
+            
+            if (meanSpan.style.display === 'none' || meanSpan.style.display === '') {
+                meanSpan.style.display = 'block';
+                // 뜻을 본 후 버튼 기능 변경
+                if (card.classList.contains('memorized')) {
+                    btn.textContent = '복습';
+                } else {
+                    btn.textContent = '암기완료';
+                }
+            } else {
+                // 암기 상태 토글
+                if (card.classList.contains('memorized')) {
+                    card.classList.remove('memorized');
+                    btn.textContent = '암기완료';
+                    memorizedIds = memorizedIds.filter(mid => mid !== id);
+                } else {
+                    card.classList.add('memorized');
+                    btn.textContent = '취소';
+                    if (!memorizedIds.includes(id)) memorizedIds.push(id);
+                }
+                localStorage.setItem('med_memorized', JSON.stringify(memorizedIds));
+            }
+        }
+
+        function resetProgress() {
+            if(confirm('정말 초기화 하시겠습니까?')) {
+                localStorage.removeItem('med_memorized');
+                location.reload();
+            }
+        }
+    </script>
+</body>
+</html>
